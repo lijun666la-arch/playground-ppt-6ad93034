@@ -1,0 +1,11 @@
+{
+  "mode": "generate",
+  "total_slide_count": 4,
+  "audience": "generic technical readers",
+  "language": "en",
+  "total_time_seconds": 240,
+  "template": "target-template.pptx",
+  "preserve_master_and_layouts": true,
+  "speaker_notes_required": true,
+  "source_rule": "Every numeric claim and chart must map to material.json; no external evidence."
+}

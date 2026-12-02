@@ -1,0 +1,94 @@
+{
+  "case_id": "SYN-SLIDES",
+  "mode": "generate",
+  "template_path": "target-template.pptx",
+  "starting_deck_path": null,
+  "remove_template_slides": true,
+  "slide_count": 4,
+  "slides": [
+    {
+      "layout": 0,
+      "role": "question",
+      "title": "Cache Strategy and Request Latency: Synthetic Example",
+      "subtitle": "SYN-SLIDES | Interface test only",
+      "claim": "This example compares median request latency for two cache strategies under one synthetic workload.",
+      "bullets": null,
+      "notes": "Spend 30 seconds explaining that this is a fully synthetic interface example, not a real-system study. The question concerns only median request latency for strategies A and B under the same synthetic workload. The next slide defines the measurement design.",
+      "time_seconds": 30,
+      "sources": [
+        {"path": "material.json", "locator": "title and research_question", "supports": "Example title, synthetic status, and research question"}
+      ],
+      "visuals": []
+    },
+    {
+      "layout": 1,
+      "role": "method",
+      "title": "A Fixed Synthetic Sequence Enables a Controlled Comparison",
+      "claim": "Both strategies use the same fixed synthetic request sequence and median request latency as the comparison metric.",
+      "bullets": [
+        "Input: one fixed synthetic request sequence",
+        "Systems: cache strategies A and B",
+        "Metric: median request latency (ms)",
+        "Scope: interface testing only"
+      ],
+      "notes": "Use 60 seconds to define the systems and metric. Both strategies use the same synthetic request sequence, and the outcome is median request latency. No real workload, replication, or statistical test is present. The next slide reports only the two explicitly supplied values.",
+      "time_seconds": 60,
+      "sources": [
+        {"path": "material.json", "locator": "method", "supports": "Fixed input, compared systems, and latency metric"}
+      ],
+      "visuals": []
+    },
+    {
+      "layout": 5,
+      "role": "result",
+      "title": "Synthetic Measurement: B = 9.0 ms and A = 12.0 ms",
+      "claim": "In this single synthetic measurement, median request latency is 9.0 ms for strategy B and 12.0 ms for strategy A.",
+      "text_boxes": [
+        {"text": "Describes one synthetic measurement only; no significance or real-system inference.", "x": 7.15, "y": 1.75, "w": 2.15, "h": 2.4, "font_size": 18}
+      ],
+      "notes": "Use 90 seconds to explain the chart. The horizontal axis is cache strategy; the vertical axis is median request latency in ms. The bar values are 12.0 ms for A and 9.0 ms for B, copied exactly from results_table in material.json. State only these two observations: no statistical significance or extrapolation to other systems is claimed. The next slide states the limitations.",
+      "time_seconds": 90,
+      "sources": [
+        {"path": "material.json", "locator": "results_table.rows and supported_result", "supports": "A=12.0 ms, B=9.0 ms, and the scope of the result"}
+      ],
+      "data_binding": {"path": "material.json", "locator": "results_table.rows", "mapping": "strategy -> category; median_latency_ms -> Measured median latency"},
+      "visuals": [
+        {
+          "type": "chart",
+          "chart_type": "column",
+          "x": 0.65,
+          "y": 1.55,
+          "w": 6.1,
+          "h": 4.7,
+          "categories": ["A", "B"],
+          "series": [{"name": "Measured median latency", "values": [12.0, 9.0]}],
+          "title": "Synthetic single measurement",
+          "y_axis_title": "Median latency (ms)",
+          "x_axis_title": "Cache strategy",
+          "has_legend": false,
+          "source": {"path": "material.json", "locator": "results_table.rows"}
+        }
+      ]
+    },
+    {
+      "layout": 1,
+      "role": "limitation",
+      "title": "One Synthetic Measurement Does Not Generalize",
+      "claim": "Without replication, uncertainty estimates, or real workloads, this interface example cannot establish significance or real-system performance.",
+      "bullets": [
+        "One synthetic measurement; no replication",
+        "No uncertainty estimate or significance test",
+        "No real workload; no real-system extrapolation",
+        "Reproducible scope: PPTX chart values match material.json"
+      ],
+      "notes": "Use 60 seconds to close. This example demonstrates a traceable chain from explicit values to an editable native chart, speaker notes, and source mapping; it is not a scientific conclusion. With no replication, uncertainty estimate, or real workload, do not claim statistical significance or generalization.",
+      "time_seconds": 60,
+      "sources": [
+        {"path": "material.json", "locator": "limitations", "supports": "Single synthetic measurement and limits on inference"},
+        {"path": "material.json", "locator": "results_table.rows", "supports": "Both chart values map to explicit source values"}
+      ],
+      "visuals": []
+    }
+  ],
+  "operations": []
+}

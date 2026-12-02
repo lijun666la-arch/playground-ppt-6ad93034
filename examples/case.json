@@ -1,0 +1,14 @@
+{
+  "case_id": "SYN-SLIDES",
+  "kind": "synthetic public interface example, not formal source material",
+  "mode": "generate",
+  "output_contract": [
+    "case_id",
+    "status",
+    "editable_source",
+    "export_artifact",
+    "content_map",
+    "compliance_checks",
+    "exceptions"
+  ]
+}

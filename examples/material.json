@@ -1,0 +1,16 @@
+{
+  "material_id": "SYNTHETIC-CACHE-EXAMPLE",
+  "title": "Example: cache strategy and request latency (synthetic material)",
+  "research_question": "Under the same synthetic workload, do two cache strategies differ in median request latency?",
+  "method": "Measure median request latency for strategies A and B using one fixed synthetic request sequence. This record is only for interface testing.",
+  "results_table": {
+    "columns": ["strategy", "median_latency_ms"],
+    "rows": [
+      ["A", 12.0],
+      ["B", 9.0]
+    ],
+    "locator": "material.json -> results_table.rows"
+  },
+  "supported_result": "In this single synthetic measurement, median request latency is 9.0 ms for strategy B and 12.0 ms for strategy A. The result does not support extrapolation to real systems.",
+  "limitations": "One synthetic measurement only; no replication, uncertainty estimate, or real workload; statistical significance is not evaluated."
+}
