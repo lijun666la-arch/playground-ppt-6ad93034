@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-from deck_tool import sha256
-
 import argparse
 import json
 import os
@@ -161,7 +159,6 @@ def main() -> int:
     write_json(record_path, record)
 
     try:
-        deck_digest = sha256(deck)
         if not deck.is_file():
             raise FileNotFoundError(f"PPTX does not exist: {deck}")
         renderer = args.renderer
@@ -217,13 +214,9 @@ def main() -> int:
             shutil.copy2(source, destination)
             final_previews.append(str(destination.relative_to(output_dir)))
 
-        if sha256(deck) != deck_digest:
-            raise RuntimeError("The input PPTX changed during export")
         record.update(
             {
                 "status": "success",
-                "deck_sha256": deck_digest,
-                "pdf_sha256": sha256(final_pdf),
                 "finished_at": now(),
                 "renderer": renderer,
                 "pdf": str(final_pdf),

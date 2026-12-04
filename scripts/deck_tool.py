@@ -387,6 +387,13 @@ def apply_operation(prs: Any, operation: dict[str, Any]) -> str:
     raise ValueError(f"Unsupported operation: {op!r}")
 
 
+def uses_target_template(spec: dict[str, Any]) -> bool:
+    target, source = spec.get("template_path"), spec.get("starting_deck_path")
+    return spec.get("mode") == "adapt" and bool(target) and (
+        not source or Path(target).resolve() != Path(source).resolve()
+    )
+
+
 def build(spec_path: Path, output: Path, record_path: Path) -> dict[str, Any]:
     spec = read_json(spec_path)
     if not isinstance(spec, dict):
@@ -394,7 +401,8 @@ def build(spec_path: Path, output: Path, record_path: Path) -> dict[str, Any]:
     mode = spec.get("mode", "generate")
     template_path = spec.get("template_path")
     starting_path = spec.get("starting_deck_path")
-    if mode == "generate" or (mode == "adapt" and template_path):
+    migrating = uses_target_template(spec)
+    if mode == "generate" or migrating:
         if not template_path:
             raise ValueError("generate mode requires template_path")
         base_path = Path(template_path)
@@ -410,7 +418,6 @@ def build(spec_path: Path, output: Path, record_path: Path) -> dict[str, Any]:
     prs = Presentation(str(base_path))
     actions: list[str] = []
     migrations = []
-    migrating = mode == "adapt" and bool(template_path)
     if migrating and (not starting_path or not spec.get("slides") or spec.get("operations")):
         raise ValueError("Cross-template adaptation needs the starting deck and target slide plan in slides")
     source = Presentation(starting_path) if migrating else None
@@ -425,7 +432,7 @@ def build(spec_path: Path, output: Path, record_path: Path) -> dict[str, Any]:
             if migrating:
                 source_page = entry.get("source_slide")
                 if source_page is not None:
-                    if not 1 <= source_page <= len(source.slides):
+                    if type(source_page) is not int or not 1 <= source_page <= len(source.slides):
                         raise ValueError(f"Source slide out of range: {source_page}")
                     old = source.slides[source_page - 1]
                     if entry.get("retain_notes"):
@@ -463,7 +470,7 @@ def build(spec_path: Path, output: Path, record_path: Path) -> dict[str, Any]:
         "master_count": actual["master_count"],
         "layouts": actual["layouts"],
         "actions": actions,
-        "migrations": migrations,
+        **({"migrations": migrations} if migrating else {}),
         "slides": [
             {"slide": slide["slide"], "title": slide["title"], "layout": slide["layout"], "notes_present": bool(slide["notes"].strip())}
             for slide in actual["slides"]

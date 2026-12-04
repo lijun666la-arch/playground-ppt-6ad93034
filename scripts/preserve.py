@@ -76,24 +76,6 @@ def transfer(shape, new_slide, mapping, copied, reserved):
     return saved
 
 
-def _content(part, visited):
-    if part in visited:
-        return None
-    links = tuple(sorted((r.rId, r.reltype, r.target_ref if r.is_external else
-                          _content(r.target_part, visited | {part})) for r in part.rels.values()))
-    return part.blob, links
-
-
-def fingerprint(shape):
-    dependencies = {}
-    for el in shape._element.iter():
-        for attr, rid in el.attrib.items():
-            if attr.startswith(REL_NS) and rid in shape.part.rels:
-                rel = shape.part.rels[rid]
-                dependencies[rid] = rel.target_ref if rel.is_external else _content(rel.target_part, {shape.part})
-    return shape._element.xml, dependencies
-
-
 def protected_content_equal(source, target):
     if source.has_chart and target.has_chart:
         a, b = source.chart.part, target.chart.part
