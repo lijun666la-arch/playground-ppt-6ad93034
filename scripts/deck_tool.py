@@ -21,6 +21,9 @@ except ImportError as exc:
     raise SystemExit("python-pptx is required. Install it using the case environment's documented package mechanism.") from exc
 
 
+from preserve import shape_by_id, transfer
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -391,7 +394,7 @@ def build(spec_path: Path, output: Path, record_path: Path) -> dict[str, Any]:
     mode = spec.get("mode", "generate")
     template_path = spec.get("template_path")
     starting_path = spec.get("starting_deck_path")
-    if mode == "generate":
+    if mode == "generate" or (mode == "adapt" and template_path):
         if not template_path:
             raise ValueError("generate mode requires template_path")
         base_path = Path(template_path)
@@ -406,13 +409,34 @@ def build(spec_path: Path, output: Path, record_path: Path) -> dict[str, Any]:
 
     prs = Presentation(str(base_path))
     actions: list[str] = []
-    if mode == "generate":
+    migrations = []
+    migrating = mode == "adapt" and bool(template_path)
+    if migrating and (not starting_path or not spec.get("slides") or spec.get("operations")):
+        raise ValueError("Cross-template adaptation needs the starting deck and target slide plan in slides")
+    source = Presentation(starting_path) if migrating else None
+    copied, reserved = {}, set()
+    if mode == "generate" or migrating:
         if spec.get("remove_template_slides", True):
             while len(prs.slides):
                 remove_slide(prs, 1)
             actions.append("removed template sample slides; retained masters and layouts")
         for index, entry in enumerate(spec.get("slides") or [], 1):
-            append_slide(prs, entry)
+            target = append_slide(prs, entry)
+            if migrating:
+                source_page = entry.get("source_slide")
+                if source_page is not None:
+                    if not 1 <= source_page <= len(source.slides):
+                        raise ValueError(f"Source slide out of range: {source_page}")
+                    old = source.slides[source_page - 1]
+                    if entry.get("retain_notes"):
+                        target.notes_slide.notes_text_frame.text = slide_notes(old)
+                    for mapping in entry.get("native_objects", []):
+                        copied_shape = transfer(shape_by_id(old, mapping["shape_id"]),
+                                                target, mapping, copied, reserved)
+                        migrations.append({"source_slide":source_page, "source_shape":mapping["shape_id"],
+                                           "slide":len(prs.slides), "shape":copied_shape.shape_id})
+                elif entry.get("retain_notes") or entry.get("native_objects"):
+                    raise ValueError(f"Slide {index} needs source_slide for its protected content")
             actions.append(f"appended planned slide {index}")
     else:
         for operation in spec.get("operations") or []:
@@ -439,6 +463,7 @@ def build(spec_path: Path, output: Path, record_path: Path) -> dict[str, Any]:
         "master_count": actual["master_count"],
         "layouts": actual["layouts"],
         "actions": actions,
+        "migrations": migrations,
         "slides": [
             {"slide": slide["slide"], "title": slide["title"], "layout": slide["layout"], "notes_present": bool(slide["notes"].strip())}
             for slide in actual["slides"]
