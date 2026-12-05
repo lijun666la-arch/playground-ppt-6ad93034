@@ -64,7 +64,7 @@ Write `/app/work/deck_spec.json` and `/app/work/content_map.json`. Each final sl
 
 Match the requested slide count exactly, counting title and closing slides according to the work order. Allocate enough slides to the principal results; do not let background displace the evidence. Do not change scientific meaning when compressing or translating.
 
-For a local edit, start from a copy of the actual starting deck and use the smallest sufficient operation. Retain protected slides, masters, layouts, object identities, and unrelated content. For a work order that explicitly requests a different target template, apply the cross-template branch in the runtime contract.
+For editing/adaptation, start from a copy of the actual starting deck and use the smallest sufficient operation. Retain protected slides, masters, layouts, object identities, and unrelated content. Do not rebuild an editable source deck merely to make one local change.
 
 ## 4. Build the native PPTX early
 
@@ -74,7 +74,7 @@ For a generation case, use the target template and append page content into its 
 python3 "$SKILL_HOME/scripts/deck_tool.py" build --spec /app/work/deck_spec.json --output /app/output/presentation.pptx --record /app/output/deck_build_record.json
 ```
 
-For local editing, specify the starting deck and use `operations`. For cross-template adaptation, use the actual target PPTX and the source mapping described in the runtime contract. The builder never supplies scientific content. Inspect its record and fix missing layouts, unbound visuals, or unsupported operations immediately.
+For editing/adaptation, specify the starting deck and use `operations` in the spec for text, notes, deletion, movement, or appended slides. The builder never supplies scientific content. Inspect its record and fix missing layouts, unbound visuals, or unsupported operations immediately.
 
 Keep text in native placeholders/text boxes, tables in native tables, and replotted quantitative visuals in native charts where feasible. Do not paste a full-slide screenshot as a substitute for an editable deck. Do not flatten native source visuals when editing locally. Preserve theme inheritance and avoid ad hoc font/color overrides unless the work order requires them.
 
@@ -91,6 +91,8 @@ The script uses an available LibreOffice/`soffice` renderer, or an explicitly se
 Inspect all slide previews, not only the first. Check text overflow/clipping, substituted or missing fonts, distorted figures, illegible labels, cropped charts, empty placeholders, page footers, and master consistency. Compare the rendered page order and count with the plan. Repair the source PPTX and rerender after each substantive fix.
 
 ## 6. Validate and finalize
+
+After saving the first editable draft, check the key result against the actual source and add its precise locator. Include a short verbatim quote or physical PDF page when applicable. Read the original duration constraint, reconcile the time_seconds values in the final page map, and repair any mismatch before declaring success. See the final checks in the runtime contract.
 
 Record initial construction and every subsequent revision in `/app/output/change_records.json`. Include timestamp or sequence, target slide/object, before/after summary, reason, evidence, and validation outcome. For editing/adaptation also run:
 

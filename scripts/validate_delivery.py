@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -16,9 +17,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from deck_tool import inspect_deck, select_layout, slide_notes, uses_target_template  # noqa: E402
-from pptx import Presentation
-from preserve import protected_content_equal, shape_by_id
+from deck_tool import inspect_deck  # noqa: E402
 
 PUBLIC_CONTRACT = ["case_id", "status", "editable_source", "export_artifact", "content_map", "compliance_checks", "exceptions"]
 COUNT_KEYS = ("total_slide_count", "slide_count", "requested_slide_count", "total_slides", "final_slide_count")
@@ -35,18 +34,18 @@ def write_json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def find_key(value: Any, keys: tuple[str, ...]) -> Any:
+def find_key(value: Any, keys: tuple[str, ...], numeric_types: tuple = (int,)) -> Any:
     if isinstance(value, dict):
         for key in keys:
-            if key in value and isinstance(value[key], int):
+            if key in value and type(value[key]) in numeric_types:
                 return value[key]
         for child in value.values():
-            found = find_key(child, keys)
+            found = find_key(child, keys, numeric_types)
             if found is not None:
                 return found
     elif isinstance(value, list):
         for child in value:
-            found = find_key(child, keys)
+            found = find_key(child, keys, numeric_types)
             if found is not None:
                 return found
     return None
@@ -96,9 +95,54 @@ def zip_hashes(path: Path, prefix: str) -> dict[str, str]:
         }
 
 
+def check_source(source: dict, roots, cache) -> None:
+    raw = Path(source["path"])
+    candidates = [raw] if raw.is_absolute() else [root / raw for root in roots]
+    matches = {path.resolve() for path in candidates if path.is_file()}
+    if not matches:
+        raise ValueError(f"Source file not found: {raw}")
+    if len(matches) > 1:
+        raise ValueError(f"Ambiguous source file: {raw}. Use its actual absolute path.")
+    path = matches.pop()
+    page, quote = source.get("pdf_page"), source.get("quote")
+    if page is not None and (type(page) is not int or page < 1 or path.suffix.casefold() != ".pdf"):
+        raise ValueError("pdf_page must be a positive physical page number for the cited PDF")
+    if page is not None:
+        count_key = (path, "page_count")
+        if count_key not in cache:
+            count, detail = pdf_pages(path)
+            if count is None:
+                raise ValueError(f"Cannot confirm PDF page count: {detail}")
+            cache[count_key] = count
+        if page > cache[count_key]:
+            raise ValueError(f"PDF page {page} is outside the actual file's page count")
+    if quote is None:
+        return
+    if not isinstance(quote, str) or not quote.strip():
+        raise ValueError("Provide a nonempty verbatim quote or omit the quote field")
+    key = (path, page)
+    if key not in cache:
+        if path.suffix.casefold() == ".pdf":
+            tool = shutil.which("pdftotext")
+            if not tool:
+                raise ValueError("pdftotext is unavailable; supply a checkable text source alongside the visual locator")
+            args = [tool, "-layout"]
+            if page is not None:
+                args.extend(["-f", str(page), "-l", str(page)])
+            result = subprocess.run([*args, str(path), "-"], capture_output=True, text=True, timeout=30)
+            if result.returncode:
+                raise ValueError("Could not extract text from the cited PDF")
+            cache[key] = " ".join(result.stdout.split())
+        else:
+            cache[key] = " ".join(path.read_text(encoding="utf-8-sig").split())
+    if " ".join(quote.split()) not in cache[key]:
+        raise ValueError(f"Verbatim quote was not found in {path.name}" + (f" on physical page {page}" if page else ""))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", type=Path, required=True)
+    parser.add_argument("--input-dir", type=Path, help="Root of the actual case input; defaults to case.json's directory")
     parser.add_argument("--work-order", type=Path)
     parser.add_argument("--result", type=Path, required=True)
     parser.add_argument("--spec", type=Path)
@@ -193,11 +237,7 @@ def main() -> int:
             error("pptx_inspection_failed", f"{type(exc).__name__}: {exc}")
             check("native_pptx", "failed")
 
-    mode = spec.get("mode")
-    migrating = uses_target_template(spec)
-    base_value = spec.get("template_path")
-    if mode in ("edit", "adapt") and not migrating:
-        base_value = spec.get("starting_deck_path")
+    base_value = spec.get("starting_deck_path") if spec.get("mode") in ("edit", "adapt") else spec.get("template_path")
     if deck and base_value:
         base_path = Path(str(base_value))
         if base_path.is_file():
@@ -207,9 +247,6 @@ def main() -> int:
                 new_master = zip_hashes(pptx_path, "ppt/slideMasters/")
                 old_theme = zip_hashes(base_path, "ppt/theme/")
                 new_theme = zip_hashes(pptx_path, "ppt/theme/")
-                if migrating:
-                    old_master.update(zip_hashes(base_path, "ppt/slideLayouts/"))
-                    new_master.update(zip_hashes(pptx_path, "ppt/slideLayouts/"))
                 # Creating notes may legitimately add a notes-master theme (for example theme2.xml).
                 # Every original master/theme part must nevertheless remain byte-identical.
                 changed_base_parts = [name for name, digest in {**old_master, **old_theme}.items() if new_master.get(name, new_theme.get(name)) != digest]
@@ -224,39 +261,6 @@ def main() -> int:
         else:
             warning("base_deck_unavailable", f"Cannot verify base master/theme: {base_path}")
 
-    if migrating and deck:
-        try:
-            starting = Presentation(spec["starting_deck_path"])
-            saved = Presentation(pptx_path)
-            template = Presentation(base_value)
-            build_record = read_json(output_dir / "deck_build_record.json", {})
-            if len(spec.get("slides", [])) != len(saved.slides):
-                error("migration_plan_count", "The saved deck differs from the target slide plan length")
-            for page, entry in enumerate(spec.get("slides", []), 1):
-                right = saved.slides[page - 1]
-                requested = select_layout(template, entry.get("layout"))
-                if right.slide_layout.part.partname != requested.part.partname:
-                    error("migration_layout_mismatch", "The saved slide does not use its planned target layout", slide=page)
-                old_page = entry.get("source_slide")
-                if old_page is None:
-                    continue
-                if type(old_page) is not int or not 1 <= old_page <= len(starting.slides):
-                    raise ValueError(f"Source slide out of range: {old_page}")
-                left = starting.slides[old_page - 1]
-                if entry.get("retain_notes") and slide_notes(left) != slide_notes(right):
-                    error("migration_notes_mismatch", "Protected notes changed during adaptation", slide=page)
-                for requested in entry.get("native_objects", []):
-                    key = requested["shape_id"]
-                    matched = next((item for item in build_record.get("migrations", [])
-                                    if item["source_slide"]==old_page and item["source_shape"]==key
-                                    and item["slide"]==page), None)
-                    if not matched or not protected_content_equal(shape_by_id(left,key),
-                                                                    shape_by_id(right,matched["shape"])):
-                        error("migration_object_mismatch", "Protected editable payload changed or is missing",
-                              slide=page, source_shape=key)
-        except (OSError, KeyError, IndexError, ValueError, StopIteration) as exc:
-            error("source_preservation_failed", str(exc))
-
     content_map = result.get("content_map")
     if not isinstance(content_map, list):
         error("invalid_content_map", "content_map must be a list with one entry per final slide")
@@ -264,6 +268,10 @@ def main() -> int:
     if deck and len(content_map) != deck["slide_count"]:
         error("content_map_count", f"Deck has {deck['slide_count']} slides but content_map has {len(content_map)} entries")
     seen_slides = set()
+    roots = [(args.input_dir or args.case.parent).resolve()]
+    if args.work_order:
+        roots.append(args.work_order.resolve().parent)
+    cache = {}
     for position, entry in enumerate(content_map, 1):
         if not isinstance(entry, dict):
             error("invalid_content_map_entry", "Entry must be an object", slide=position)
@@ -280,8 +288,15 @@ def main() -> int:
             error("missing_page_evidence", "Slide has no source/evidence locator", slide=slide_number)
         else:
             for source in sources:
-                if not isinstance(source, dict) or not str(source.get("path") or "").strip() or not str(source.get("locator") or "").strip():
+                if (not isinstance(source, dict) or not isinstance(source.get("path"), str)
+                        or not source["path"].strip() or not isinstance(source.get("locator"), str)
+                        or not source["locator"].strip()):
                     error("incomplete_source_locator", "Each evidence item requires path and locator", slide=slide_number)
+                    continue
+                try:
+                    check_source(source, roots, cache)
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    error("unverifiable_source", str(exc), slide=slide_number, locator=source["locator"])
         if deck and 1 <= slide_number <= len(deck["slides"]):
             deck_title = deck["slides"][slide_number - 1].get("title")
             if entry.get("title") and deck_title and str(entry["title"]).strip() != str(deck_title).strip():
@@ -290,7 +305,32 @@ def main() -> int:
         for slide_number in range(1, deck["slide_count"] + 1):
             if slide_number not in seen_slides:
                 error("unmapped_slide", "Slide is absent from content_map", slide=slide_number)
-    check("page_evidence", "passed" if not any(item["code"] in {"missing_page_evidence", "incomplete_source_locator", "unmapped_slide"} for item in errors) else "failed")
+    evidence_codes = {"missing_page_evidence", "incomplete_source_locator", "unmapped_slide", "unverifiable_source"}
+    check("page_evidence", "failed" if any(item["code"] in evidence_codes for item in errors) else "passed")
+
+    time_keys = ("total_time_seconds", "duration_seconds", "speaking_time_seconds")
+    requested = find_key(work_order, time_keys, (int, float))
+    if requested is None:
+        requested = find_key(case, time_keys, (int, float))
+    if requested is not None:
+        times = [entry.get("time_seconds") if isinstance(entry, dict) else None for entry in content_map]
+        tolerance = find_key(work_order, ("time_tolerance_seconds", "duration_tolerance_seconds"), (int, float))
+        if tolerance is None:
+            tolerance = 0
+        if not math.isfinite(requested) or requested <= 0 or not math.isfinite(tolerance) or tolerance < 0:
+            error("invalid_time_requirement", "Use a positive finite time and a nonnegative finite tolerance")
+            check("speaking_time", "failed")
+        elif not times or any(type(t) not in (int, float) or not math.isfinite(t) or t <= 0 for t in times):
+            error("missing_slide_duration", "Each slide needs a positive finite time_seconds")
+            check("speaking_time", "failed")
+        else:
+            total = math.fsum(times)
+            facts = {"requested_seconds": requested, "observed_seconds": total, "tolerance_seconds": tolerance}
+            if abs(total-requested) > tolerance + 1e-6:
+                error("duration_mismatch", f"Planned {total:g} s; requested {requested:g} s")
+                check("speaking_time", "failed", facts)
+            else:
+                check("speaking_time", "passed", facts)
 
     pdf_path = output_path(output_dir, result.get("export_artifact"))
     page_count = None
